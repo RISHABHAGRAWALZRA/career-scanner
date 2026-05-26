@@ -1,0 +1,68 @@
+{
+    "name": "Rishabh",
+    "preferred_titles": [
+        "backend",
+        "software engineer",
+        "protocol engineer",
+        "blockchain engineer",
+        "platform engineer",
+        "infrastructure engineer",
+        "distributed systems",
+        "core engineer",
+        "systems engineer",
+        "integration",
+        "solutions engineer",
+        "developer experience",
+        "devex",
+        "developer tools",
+        "platform engineer",
+        "infrastructure",
+        "golang",
+        "rust engineer",
+        "distributed systems",
+        "sequencer",
+        "fullstack",
+        "full stack",
+        "full-stack",
+        "node",
+        "core engineer",
+        "systems engineer"
+    ],
+    "preferred_skills": [
+        "rust",
+        "golang",
+        "solidity",
+        "kubernetes",
+        "zk",
+        "distributed systems",
+        "libp2p",
+        "cryptography"
+    ],
+    "excluded_keywords": [
+        "frontend",
+        "designer",
+        "marketing",
+        "sales",
+        "recruiter",
+        "ios",
+        "android",
+        "mobile",
+        "ux",
+        "ui"
+    ],
+    "preferred_categories": [
+        "L1",
+        "L2",
+        "Infra",
+        "ZK"
+    ],
+    "seniority": [
+        "mid",
+        "senior"
+    ],
+    "weights": {
+        "title": 5,
+        "skills": 3,
+        "category": 1
+    }
+}

@@ -4,7 +4,7 @@
  *
  * Supports: Ashby, Lever, Greenhouse, Breezy, custom HTML scraping
  * Flags: no_url, social_only, gem, notion (manual check needed)
- * Output: data/jobs.json, data/scan-log.json, data/flagged.json
+ * Output: data/jobs.json, data/scan-log.json, data/unscannable-companies.json
  *
  * Usage:
  *   node scan.mjs                        # scan all enabled
@@ -12,13 +12,14 @@
  *   node scan.mjs --company "Arbitrum"   # scan one company
  *   node scan.mjs --type ashby           # scan by portal type
  *   node scan.mjs --dry-run              # preview only
- *   node scan.mjs --flagged              # show flagged companies
+ *   node scan.mjs --filter-companies     # filter companies
  */
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 
-import { COMPANIES_PATH, JOBS_PATH, SCAN_LOG_PATH, FLAGGED_PATH, CONCURRENCY, SCAN_READY_PATH, UNSCANNABLE_PATH, SUPPORTED_PORTALS } from '../src/constants.mjs';
+import { COMPANIES_PATH, JOBS_PATH, SCAN_LOG_PATH, CONCURRENCY, SCAN_READY_PATH, UNSCANNABLE_PATH, SUPPORTED_PORTALS } from '../src/constants.mjs';
 import { portalScanners } from '../src/portals.mjs';
+import { loadProfile, matchJob } from '../src/filter.mjs';
 
 // ── Config ──────────────────────────────────────────────────────────
 
@@ -28,7 +29,7 @@ mkdirSync('data', { recursive: true });
 
 const args = process.argv.slice(2);
 const isDryRun = args.includes('--dry-run');
-const showFlagged = args.includes('--flagged');
+const onlyFilterCompanies = args.includes('--filter-companies');
 const categoryFlag = argVal('--category');
 const companyFlag = argVal('--company');
 const typeFlag = argVal('--type');
@@ -38,32 +39,7 @@ function argVal(flag) {
   return i !== -1 ? args[i + 1]?.toLowerCase() : null;
 }
 
-// ── Title filter (your profile) ──────────────────────────────────────
-
-const TITLE_POSITIVE = [
-  'backend', 'software engineer', 'protocol', 'blockchain engineer',
-  'integration', 'solutions engineer', 'developer experience', 'devex',
-  'developer tools', 'platform engineer', 'infrastructure', 'golang',
-  'rust engineer', 'distributed systems', 'sequencer', 'fullstack',
-  'full stack', 'full-stack', 'node', 'core engineer', 'systems engineer',
-];
-
-const TITLE_NEGATIVE = [
-  'frontend', 'mobile', 'ios', 'android', 'designer', 'ux', 'ui',
-  'marketing', 'finance', 'legal', 'recruiter', 'hr', 'office',
-  'sales', 'account executive', 'business development', 'data analyst',
-  'data scientist', 'product manager', 'community', 'social media',
-  'content', 'copywriter', 'seo',
-];
-
-function matchesTitle(title) {
-  const t = title.toLowerCase();
-  if (TITLE_NEGATIVE.some(k => t.includes(k))) return false;
-  if (TITLE_POSITIVE.length === 0) return true;
-  return TITLE_POSITIVE.some(k => t.includes(k));
-}
-
-// Filter targets
+// ── Filter targets ───────────────────────────────────────────────────
 function getCompanyIssue(company) {
   if (company.enabled === false) {
     return 'disabled';
@@ -121,30 +97,18 @@ async function runConcurrent(tasks, limit) {
 // ── Main ──────────────────────────────────────────────────────────────
 
 async function main() {
+
+  console.log(`\n🔍 Web3 Job Scanner`);
+  console.log(`${'─'.repeat(80)}`);
+  console.log('');
+
   // Load companies
   if (!existsSync(COMPANIES_PATH)) {
     console.error(`Error: ${COMPANIES_PATH} not found.`);
     process.exit(1);
   }
   const allCompanies = JSON.parse(readFileSync(COMPANIES_PATH, 'utf-8'));
-
-  // Show flagged companies and exit
-  if (showFlagged) {
-    const flagged = allCompanies.filter(c => ['no_url', 'social_only', 'notion', 'gem'].includes(c.portal_type));
-    console.log(`\nFlagged companies (${flagged.length}) — need manual URL check:\n`);
-    const byCategory = {};
-    for (const c of flagged) {
-      (byCategory[c.category] = byCategory[c.category] || []).push(c);
-    }
-    for (const [cat, list] of Object.entries(byCategory)) {
-      console.log(`  [${cat}]`);
-      for (const c of list) {
-        console.log(`    ${c.portal_type === 'no_url' ? '❓ no url  ' : '🔗 social  '} ${c.name}`);
-      }
-    }
-    console.log('\nTo fix: update companies.json with the correct careers URL for each company.');
-    return;
-  }
+  const profile = loadProfile();
 
   // Preprocess companies
   const scannable = [];
@@ -187,18 +151,8 @@ async function main() {
   writeFileSync(SCAN_READY_PATH, JSON.stringify(scannable, null, 2));
   writeFileSync(UNSCANNABLE_PATH, JSON.stringify(unscannable, null, 2));
 
-  let targets = scannable;
 
-
-  if (categoryFlag) targets = targets.filter(c => c.category.toLowerCase().includes(categoryFlag));
-  if (companyFlag) targets = targets.filter(c => c.name.toLowerCase().includes(companyFlag));
-  if (typeFlag) targets = targets.filter(c => c.portal_type === typeFlag);
-
-  //const flaggedCount = allCompanies.filter(c => ['no_url', 'social_only', 'notion', 'gem'].includes(c.portal_type)).length;
-  const flaggedCount = unscannable.length;
-
-  console.log(`\n🔍 Web3 Job Scanner`);
-  console.log(`${'─'.repeat(50)}`);
+  console.log(`${'%'.repeat(70)}`);
   console.log(`Total companies:    ${metrics.total_companies}`);
   console.log(`Scannable:          ${metrics.scannable}`);
   console.log(`Unscannable:        ${metrics.unscannable}`);
@@ -212,11 +166,20 @@ async function main() {
   for (const [issue, count] of sortedIssues) {
     console.log(`  - ${issue.padEnd(24)} ${count}`);
   }
+  console.log(`\n Review data/unscannable-companies.json to improve company coverage`);
+  console.log(`${'%'.repeat(70)}`);
 
-  console.log(`\nCompanies to scan:  ${targets.length}`);
-  console.log(`Review:             data/unscannable-companies.json`);
 
+  // Filter companies and exit
+  if (onlyFilterCompanies) {
+    return;
+  }
 
+  // Filter scannable companies based on category, company name, or portal type
+  let targetCompanies = scannable;
+  if (categoryFlag) targetCompanies = targetCompanies.filter(c => c.category.toLowerCase().includes(categoryFlag));
+  if (companyFlag) targetCompanies = targetCompanies.filter(c => c.name.toLowerCase().includes(companyFlag));
+  if (typeFlag) targetCompanies = targetCompanies.filter(c => c.portal_type === typeFlag);
 
 
   if (isDryRun) console.log(`Mode:               DRY RUN`);
@@ -234,13 +197,26 @@ async function main() {
   const errors = [];
   const scanResults = [];
 
-  const tasks = targets.map(company => async () => {
+  const tasks = targetCompanies.map(company => async () => {
     const start = Date.now();
     try {
       const allJobs = await scanCompany(company);
-      if (allJobs === null) return; // flagged type
+      if (allJobs === null) return;
 
-      const matched = allJobs.filter(j => matchesTitle(j.title));
+      const matched = allJobs
+        .map(job => {
+          const result = matchJob(job, profile);
+
+          return {
+            ...job,
+            match_score: result.score,
+            match_reasons: result.reasons,
+            matched: result.matched,
+          };
+        })
+        .filter(job => job.matched);
+
+
       const fresh = matched.filter(j => {
         const key = j.url || `${company.name}::${j.title}`;
         if (seenKeys.has(key)) return false;
@@ -307,15 +283,13 @@ async function main() {
       : [];
     scanLog.push({ date, results: scanResults, errors });
     writeFileSync(SCAN_LOG_PATH, JSON.stringify(scanLog, null, 2));
-
-    // Update flagged list
-    writeFileSync(FLAGGED_PATH, JSON.stringify(unscannable, null, 2));
   }
 
   // Summary
   const totalFound = scanResults.reduce((s, r) => s + r.total_found, 0);
   const totalMatched = scanResults.reduce((s, r) => s + r.matched_filter, 0);
 
+  console.log(`\n${'%'.repeat(80)}`);
   console.log(`\n${'─'.repeat(50)}`);
   console.log(`Scan complete — ${date}`);
   console.log(`${'─'.repeat(50)}`);
@@ -343,16 +317,15 @@ async function main() {
     }
   }
 
+  console.log(`\n${'%'.repeat(80)}`);
+
   if (!isDryRun) {
     console.log(`\nOutputs:`);
     console.log(`  jobs          → data/jobs.json`);
     console.log(`  log           → data/scan-log.json`);
     console.log(`  scan-ready    → data/scan-ready-companies.json`);
     console.log(`  unscannable   → data/unscannable-companies.json`);
-    console.log(`  flagged       → data/flagged.json`);
   }
-
-  console.log(`\n  Review data/unscannable-companies.json to improve company coverage`);
 }
 
 main().catch(err => {

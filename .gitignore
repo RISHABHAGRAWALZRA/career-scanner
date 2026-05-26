@@ -1,3 +1,11 @@
 /node_modules
 package-lock.json
+
+# Virtual enviornment 
 venv
+# Python cache
+__pycache__/
+
+# macOS
+.DS_Store
+
